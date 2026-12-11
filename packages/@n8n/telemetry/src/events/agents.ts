@@ -695,6 +695,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Agent knowledge snapshot',
 		description:
 			'Daily count of the published agents of the instance and the knowledge they use. One event per instance, sent by one main instance only. An instance without published agents sends no event. A vector store counts only when it is in the published version of the agent. Knowledge files have no versions, so the file counts are the current files of each published agent. Includes agents published before this event existed. Each event carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		userIdOptional: true,
 		properties: z.object({
 			published_agent_count: z.number(),
 			published_with_files_count: z
@@ -720,6 +721,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Knowledge collections snapshot',
 		description:
 			'Daily totals of the shared knowledge collections of the instance. One row per instance, sent by one main instance only. Sent when collections are enabled or the instance has at least one collection, also when it has no published agents. Knowledge collection snapshot and Agent knowledge state snapshot carry the per-collection and per-agent rows of the same daily run. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		userIdOptional: true,
 		properties: z.object({
 			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
 			collections_enabled: z
@@ -738,6 +740,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Knowledge collection snapshot',
 		description:
 			'Daily state of one shared knowledge collection. One row per shared collection, sent by one main instance only, in the same run as Knowledge collections snapshot. An instance without collections sends no row. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each collection in a window.',
+		userIdOptional: true,
 		properties: z.object({
 			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
 			collection_id: z.string(),
@@ -755,6 +758,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		name: 'Agent knowledge state snapshot',
 		description:
 			'Daily knowledge state of one agent. One row per unarchived project agent that has own knowledge files, a vector store, or a knowledge collection, sent by one main instance only, in the same run as Knowledge collections snapshot. Differs from Agent knowledge snapshot: it includes unpublished agents and has one row per agent, not one row per instance. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each agent in a window.',
+		userIdOptional: true,
 		properties: z.object({
 			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
 			agent_id: z.string(),
