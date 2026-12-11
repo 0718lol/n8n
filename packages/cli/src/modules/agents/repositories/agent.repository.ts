@@ -936,23 +936,9 @@ export class AgentRepository extends BaseRepository<Agent> {
 	async countUnarchivedByKnowledgeCollection(
 		collectionIds: string[],
 	): Promise<Map<string, number>> {
-		const rows = await this.manager
-			.createQueryBuilder(AgentKnowledgeDependency, 'dependency')
-			.innerJoin(Agent, 'agent', 'agent.id = dependency.agentId')
-			.select('dependency.knowledgeCollectionId', 'collectionId')
-			.addSelect('COUNT(*)', 'agentCount')
-			.where('dependency.knowledgeCollectionId IN (:...collectionIds)', { collectionIds })
-			.andWhere('agent.isArchived = :isArchived', { isArchived: false })
-			.andWhere(projectScopeSql)
-			.groupBy('dependency.knowledgeCollectionId')
-			.getRawMany<{ collectionId: string; agentCount: number | string }>();
+		const counts = await this.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds);
 
-		return new Map(
-			rows.map((row) => [
-				row.collectionId,
-				Number(row.agentCount), // PostgreSQL returns COUNT as a string.
-			]),
-		);
+		return new Map([...counts].map(([collectionId, { agentCount }]) => [collectionId, agentCount]));
 	}
 
 	/**
