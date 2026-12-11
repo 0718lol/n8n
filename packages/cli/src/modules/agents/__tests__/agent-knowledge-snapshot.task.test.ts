@@ -1,3 +1,4 @@
+import type { Logger } from '@n8n/backend-common';
 import type { TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
@@ -58,14 +59,22 @@ describe('AgentKnowledgeSnapshotTask', () => {
 		const snapshotService = mock<AgentKnowledgeSnapshotService>();
 		const collectionsSnapshotService = mock<AgentCollectionsSnapshotService>();
 		const telemetry = mock<TelemetryProxy>();
+		const logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
 		snapshotService.collect.mockResolvedValue(snapshot);
 		collectionsSnapshotService.collect.mockResolvedValue(collectionsSnapshot);
 
 		return {
-			task: new AgentKnowledgeSnapshotTask(snapshotService, collectionsSnapshotService, telemetry),
+			task: new AgentKnowledgeSnapshotTask(
+				snapshotService,
+				collectionsSnapshotService,
+				telemetry,
+				logger,
+			),
 			snapshotService,
 			collectionsSnapshotService,
 			telemetry,
+			logger,
 		};
 	}
 
@@ -213,6 +222,35 @@ describe('AgentKnowledgeSnapshotTask', () => {
 			await expect(task.run(new AbortController().signal)).rejects.toThrow('read failed');
 
 			expect(telemetry.track).toHaveBeenCalledWith(AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
+		});
+
+		it('sends the collections rows and logs a warning when the first snapshot fails', async () => {
+			const { task, snapshotService, telemetry, logger } = makeTask();
+			snapshotService.collect.mockRejectedValue(new Error('count failed'));
+
+			await task.run(new AbortController().signal);
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to send the agent knowledge snapshot',
+				expect.objectContaining({ error: 'count failed' }),
+			);
+			expect(telemetry.track).not.toHaveBeenCalledWith(
+				AGENTS.AGENT_KNOWLEDGE_SNAPSHOT,
+				expect.anything(),
+			);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				AGENTS.KNOWLEDGE_COLLECTIONS_SNAPSHOT,
+				expect.anything(),
+			);
+		});
+
+		it('rejects when the collections snapshot fails', async () => {
+			const { task, collectionsSnapshotService, logger } = makeTask();
+			collectionsSnapshotService.collect.mockRejectedValue(new Error('read failed'));
+
+			await expect(task.run(new AbortController().signal)).rejects.toThrow('read failed');
+
+			expect(logger.warn).not.toHaveBeenCalled();
 		});
 	});
 });
