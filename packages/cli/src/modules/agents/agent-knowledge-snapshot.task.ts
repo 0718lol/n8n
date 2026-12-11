@@ -41,6 +41,8 @@ export class AgentKnowledgeSnapshotTask implements SystemTask {
 
 	async run(signal: AbortSignal): Promise<void> {
 		await this.sendKnowledgeSnapshot(signal);
+		if (signal.aborted) return;
+
 		await this.sendCollectionsSnapshot(signal);
 	}
 

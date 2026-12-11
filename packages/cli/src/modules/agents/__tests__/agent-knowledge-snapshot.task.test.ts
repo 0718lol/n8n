@@ -192,6 +192,20 @@ describe('AgentKnowledgeSnapshotTask', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
 		});
 
+		it('skips the collections scan when the run aborts during the first snapshot', async () => {
+			const { task, snapshotService, collectionsSnapshotService, telemetry } = makeTask();
+			const abortController = new AbortController();
+			snapshotService.collect.mockImplementation(async () => {
+				abortController.abort();
+				return snapshot;
+			});
+
+			await task.run(abortController.signal);
+
+			expect(collectionsSnapshotService.collect).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
 		it('sends the existing event before it collects the new rows', async () => {
 			const { task, collectionsSnapshotService, telemetry } = makeTask();
 			collectionsSnapshotService.collect.mockRejectedValue(new Error('read failed'));
