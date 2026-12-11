@@ -7,7 +7,8 @@ import {
 	type KnowledgeFileTotals,
 } from '@/modules/knowledge/repositories/knowledge-file.repository';
 
-import { AgentRepository, type AgentVectorStoreCount } from './repositories/agent.repository';
+import { AgentRepository } from './repositories/agent.repository';
+import { pagesAfterId } from './utils/pages-after-id';
 
 const PAGE_SIZE = 500;
 
@@ -87,41 +88,35 @@ export class AgentCollectionsSnapshotService {
 
 	private async collectCollections(signal?: AbortSignal): Promise<CollectionRow[]> {
 		const rows: CollectionRow[] = [];
-		let afterId: string | null = null;
-		let page: Awaited<ReturnType<KnowledgeCollectionRepository['findSharedSnapshotPage']>>;
 
-		do {
-			page = await this.knowledgeCollectionRepository.findSharedSnapshotPage(
-				afterId,
-				PAGE_SIZE,
-				{},
-			);
+		for await (const page of pagesAfterId(
+			async (afterId, limit) =>
+				await this.knowledgeCollectionRepository.findSharedSnapshotPage(afterId, limit, {}),
+			(collection) => collection.id,
+			PAGE_SIZE,
+			signal,
+		)) {
+			const collectionIds = page.map((collection) => collection.id);
+			const [fileTotals, agentCounts] = await Promise.all([
+				this.knowledgeCollectionRepository.findFileTotals(collectionIds, {}),
+				this.agentRepository.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds),
+			]);
 
-			if (page.length > 0) {
-				const collectionIds = page.map((collection) => collection.id);
-				const [fileTotals, agentCounts] = await Promise.all([
-					this.knowledgeCollectionRepository.findFileTotals(collectionIds, {}),
-					this.agentRepository.countUnarchivedAndPublishedByKnowledgeCollection(collectionIds),
-				]);
+			for (const collection of page) {
+				const files = fileTotals.get(collection.id);
+				const agents = agentCounts.get(collection.id);
 
-				for (const collection of page) {
-					const files = fileTotals.get(collection.id);
-					const agents = agentCounts.get(collection.id);
-
-					rows.push({
-						collection_id: collection.id,
-						project_id: collection.projectId,
-						file_count: files?.fileCount ?? 0,
-						total_bytes: files?.totalFileSizeBytes ?? 0,
-						has_description: collection.hasDescription,
-						agent_count: agents?.agentCount ?? 0,
-						published_agent_count: agents?.publishedAgentCount ?? 0,
-					});
-				}
-
-				afterId = page[page.length - 1].id;
+				rows.push({
+					collection_id: collection.id,
+					project_id: collection.projectId,
+					file_count: files?.fileCount ?? 0,
+					total_bytes: files?.totalFileSizeBytes ?? 0,
+					has_description: collection.hasDescription,
+					agent_count: agents?.agentCount ?? 0,
+					published_agent_count: agents?.publishedAgentCount ?? 0,
+				});
 			}
-		} while (page.length === PAGE_SIZE && !signal?.aborted);
+		}
 
 		return rows;
 	}
@@ -131,44 +126,38 @@ export class AgentCollectionsSnapshotService {
 		signal?: AbortSignal,
 	): Promise<AgentKnowledgeStateRow[]> {
 		const rows: AgentKnowledgeStateRow[] = [];
-		let afterId: string | null = null;
-		let page: AgentVectorStoreCount[];
 
-		do {
-			page = await this.agentRepository.findUnarchivedVectorStoreCountsPage(afterId, PAGE_SIZE);
+		for await (const page of pagesAfterId(
+			async (afterId, limit) =>
+				await this.agentRepository.findUnarchivedVectorStoreCountsPage(afterId, limit),
+			(agent) => agent.agentId,
+			PAGE_SIZE,
+			signal,
+		)) {
+			const agentIds = page.map((agent) => agent.agentId);
+			const [fileTotals, collectionCounts] = isModuleActive
+				? await Promise.all([
+						this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {}),
+						this.knowledgeCollectionRepository.countByAgentIds(agentIds, {}),
+					])
+				: [new Map<string, KnowledgeFileTotals>(), new Map<string, number>()];
 
-			if (page.length > 0) {
-				const agentIds = page.map((agent) => agent.agentId);
-				const [fileTotals, collectionCounts] = isModuleActive
-					? await Promise.all([
-							this.knowledgeFileRepository.getKnowledgeTotalsByAgentIds(agentIds, {}),
-							this.knowledgeCollectionRepository.countByAgentIds(agentIds, {}),
-						])
-					: [new Map<string, KnowledgeFileTotals>(), new Map<string, number>()];
+			for (const agent of page) {
+				const files = fileTotals.get(agent.agentId);
+				const row: AgentKnowledgeStateRow = {
+					agent_id: agent.agentId,
+					published: agent.published,
+					collection_count: collectionCounts.get(agent.agentId) ?? 0,
+					own_file_count: files?.fileCount ?? 0,
+					own_file_bytes: files?.totalBytes ?? 0,
+					own_vector_store_count: agent.vectorStoreCount,
+				};
 
-				for (const agent of page) {
-					const files = fileTotals.get(agent.agentId);
-					const row: AgentKnowledgeStateRow = {
-						agent_id: agent.agentId,
-						published: agent.published,
-						collection_count: collectionCounts.get(agent.agentId) ?? 0,
-						own_file_count: files?.fileCount ?? 0,
-						own_file_bytes: files?.totalBytes ?? 0,
-						own_vector_store_count: agent.vectorStoreCount,
-					};
-
-					if (
-						row.own_file_count > 0 ||
-						row.own_vector_store_count > 0 ||
-						row.collection_count > 0
-					) {
-						rows.push(row);
-					}
+				if (row.own_file_count > 0 || row.own_vector_store_count > 0 || row.collection_count > 0) {
+					rows.push(row);
 				}
-
-				afterId = page[page.length - 1].agentId;
 			}
-		} while (page.length === PAGE_SIZE && !signal?.aborted);
+		}
 
 		return rows;
 	}
