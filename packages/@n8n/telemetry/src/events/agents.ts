@@ -716,6 +716,61 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe('Vector stores for each provider, for example { pinecone: 3, qdrant: 1 }'),
 		}),
 	},
+	KNOWLEDGE_COLLECTIONS_SNAPSHOT: {
+		name: 'Knowledge collections snapshot',
+		description:
+			'Daily totals of the shared knowledge collections of the instance. One row per instance, sent by one main instance only. Sent when collections are enabled or the instance has at least one collection, also when it has no published agents. Knowledge collection snapshot and Agent knowledge state snapshot carry the per-collection and per-agent rows of the same daily run. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+		properties: z.object({
+			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
+			collections_enabled: z
+				.boolean()
+				.describe(
+					'Result of the backend check for collections. It also sees a module setting that PostHog does not',
+				),
+			collection_count: z.number().describe('Shared collections of the instance'),
+			collection_file_count: z.number().describe('Files in all shared collections'),
+			collection_total_bytes: z
+				.number()
+				.describe('Sum of the original sizes of the files in all shared collections'),
+		}),
+	},
+	KNOWLEDGE_COLLECTION_SNAPSHOT: {
+		name: 'Knowledge collection snapshot',
+		description:
+			'Daily state of one shared knowledge collection. One row per shared collection, sent by one main instance only, in the same run as Knowledge collections snapshot. An instance without collections sends no row. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each collection in a window.',
+		properties: z.object({
+			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
+			collection_id: z.string(),
+			project_id: z.string().describe('Home project of the collection'),
+			file_count: z.number().describe('Files in the collection'),
+			total_bytes: z.number().describe('Sum of the original sizes of the files in the collection'),
+			has_description: z.boolean().describe('The collection has a description that is not blank'),
+			agent_count: z.number().describe('Unarchived project agents that use the collection'),
+			published_agent_count: z
+				.number()
+				.describe('Agents that use the collection and have a published version'),
+		}),
+	},
+	AGENT_KNOWLEDGE_STATE_SNAPSHOT: {
+		name: 'Agent knowledge state snapshot',
+		description:
+			'Daily knowledge state of one agent. One row per unarchived project agent that has own knowledge files, a vector store, or a knowledge collection, sent by one main instance only, in the same run as Knowledge collections snapshot. Differs from Agent knowledge snapshot: it includes unpublished agents and has one row per agent, not one row per instance. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each agent in a window.',
+		properties: z.object({
+			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
+			agent_id: z.string(),
+			published: z.boolean().describe('The agent has a published version'),
+			collection_count: z.number().describe('Knowledge collections that the agent uses'),
+			own_file_count: z.number().describe('Knowledge files that belong to the agent itself'),
+			own_file_bytes: z
+				.number()
+				.describe('Sum of the original sizes of the knowledge files of the agent itself'),
+			own_vector_store_count: z
+				.number()
+				.describe(
+					'Vector stores in the agent configuration. A published agent counts the published version. An unpublished agent counts the draft',
+				),
+		}),
+	},
 	BUILDER_CREATED_AGENT: {
 		name: 'Builder created agent',
 		description:
