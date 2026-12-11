@@ -3,6 +3,10 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import type {
+	AgentCollectionsSnapshotService,
+	CollectionsSnapshot,
+} from '../agent-collections-snapshot.service';
+import type {
 	AgentKnowledgeSnapshot,
 	AgentKnowledgeSnapshotService,
 } from '../agent-knowledge-snapshot.service';
@@ -20,17 +24,52 @@ describe('AgentKnowledgeSnapshotTask', () => {
 		vector_store_providers: { pinecone: 2, qdrant: 1 },
 	};
 
+	const collectionsSnapshot: CollectionsSnapshot = {
+		instance: {
+			collections_enabled: true,
+			collection_count: 1,
+			collection_file_count: 2,
+			collection_total_bytes: 30,
+		},
+		collections: [
+			{
+				collection_id: 'c1',
+				project_id: 'p1',
+				file_count: 2,
+				total_bytes: 30,
+				has_description: true,
+				agent_count: 1,
+				published_agent_count: 1,
+			},
+		],
+		agents: [
+			{
+				agent_id: 'a1',
+				published: false,
+				collection_count: 1,
+				own_file_count: 0,
+				own_file_bytes: 0,
+				own_vector_store_count: 0,
+			},
+		],
+	};
+
 	function makeTask() {
 		const snapshotService = mock<AgentKnowledgeSnapshotService>();
+		const collectionsSnapshotService = mock<AgentCollectionsSnapshotService>();
 		const telemetry = mock<TelemetryProxy>();
 		snapshotService.collect.mockResolvedValue(snapshot);
+		collectionsSnapshotService.collect.mockResolvedValue(collectionsSnapshot);
 
 		return {
-			task: new AgentKnowledgeSnapshotTask(snapshotService, telemetry),
+			task: new AgentKnowledgeSnapshotTask(snapshotService, collectionsSnapshotService, telemetry),
 			snapshotService,
+			collectionsSnapshotService,
 			telemetry,
 		};
 	}
+
+	const { AGENTS } = TELEMETRY_EVENT;
 
 	it('runs once a day on one main instance, without retries', () => {
 		const ONE_DAY_SECONDS = 24 * 60 * 60;
@@ -55,27 +94,24 @@ describe('AgentKnowledgeSnapshotTask', () => {
 		await task.run(signal);
 
 		expect(snapshotService.collect).toHaveBeenCalledWith(signal);
-		expect(telemetry.track).toHaveBeenCalledTimes(1);
-		expect(telemetry.track).toHaveBeenCalledWith(
-			TELEMETRY_EVENT.AGENTS.AGENT_KNOWLEDGE_SNAPSHOT,
-			snapshot,
-		);
+		expect(telemetry.track).toHaveBeenNthCalledWith(1, AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
 	});
 
 	it('does not send partial counts when the run aborts during the collection', async () => {
-		const { task, snapshotService, telemetry } = makeTask();
+		const { task, snapshotService, collectionsSnapshotService, telemetry } = makeTask();
 		const abortController = new AbortController();
 		snapshotService.collect.mockImplementation(async () => {
 			abortController.abort();
 			return snapshot;
 		});
+		collectionsSnapshotService.collect.mockImplementation(async () => collectionsSnapshot);
 
 		await task.run(abortController.signal);
 
 		expect(telemetry.track).not.toHaveBeenCalled();
 	});
 
-	it('sends nothing when the instance has no published agents', async () => {
+	it('does not send the existing event when the instance has no published agents', async () => {
 		const { task, snapshotService, telemetry } = makeTask();
 		snapshotService.collect.mockResolvedValue({
 			...snapshot,
@@ -91,6 +127,78 @@ describe('AgentKnowledgeSnapshotTask', () => {
 
 		await task.run(new AbortController().signal);
 
-		expect(telemetry.track).not.toHaveBeenCalled();
+		expect(telemetry.track).not.toHaveBeenCalledWith(
+			AGENTS.AGENT_KNOWLEDGE_SNAPSHOT,
+			expect.anything(),
+		);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			AGENTS.KNOWLEDGE_COLLECTIONS_SNAPSHOT,
+			expect.anything(),
+		);
+	});
+
+	describe('collections snapshot events', () => {
+		it('sends the collection, instance and agent rows with one snapshot id', async () => {
+			const { task, telemetry } = makeTask();
+
+			await task.run(new AbortController().signal);
+
+			const calls = telemetry.track.mock.calls;
+			const snapshotId = (calls[1][1] as { snapshot_id: string }).snapshot_id;
+
+			expect(snapshotId).toEqual(expect.any(String));
+			expect(calls.slice(1)).toEqual([
+				[
+					AGENTS.KNOWLEDGE_COLLECTION_SNAPSHOT,
+					{ snapshot_id: snapshotId, ...collectionsSnapshot.collections[0] },
+				],
+				[
+					AGENTS.KNOWLEDGE_COLLECTIONS_SNAPSHOT,
+					{ snapshot_id: snapshotId, ...collectionsSnapshot.instance },
+				],
+				[
+					AGENTS.AGENT_KNOWLEDGE_STATE_SNAPSHOT,
+					{ snapshot_id: snapshotId, ...collectionsSnapshot.agents[0] },
+				],
+			]);
+		});
+
+		it('sends no instance row when the service returns none', async () => {
+			const { task, collectionsSnapshotService, telemetry } = makeTask();
+			collectionsSnapshotService.collect.mockResolvedValue({
+				...collectionsSnapshot,
+				instance: undefined,
+			});
+
+			await task.run(new AbortController().signal);
+
+			expect(telemetry.track).not.toHaveBeenCalledWith(
+				AGENTS.KNOWLEDGE_COLLECTIONS_SNAPSHOT,
+				expect.anything(),
+			);
+		});
+
+		it('sends no new event when the run aborts during the collection', async () => {
+			const { task, collectionsSnapshotService, telemetry } = makeTask();
+			const abortController = new AbortController();
+			collectionsSnapshotService.collect.mockImplementation(async () => {
+				abortController.abort();
+				return collectionsSnapshot;
+			});
+
+			await task.run(abortController.signal);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
+		});
+
+		it('sends the existing event before it collects the new rows', async () => {
+			const { task, collectionsSnapshotService, telemetry } = makeTask();
+			collectionsSnapshotService.collect.mockRejectedValue(new Error('read failed'));
+
+			await expect(task.run(new AbortController().signal)).rejects.toThrow('read failed');
+
+			expect(telemetry.track).toHaveBeenCalledWith(AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
+		});
 	});
 });

@@ -3,13 +3,16 @@ import { Time } from '@n8n/constants';
 import { clusterTarget, intervalFromSeconds, SystemTask } from '@n8n/decorators';
 import type { SystemTaskSchedule } from '@n8n/decorators';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { randomUUID } from 'node:crypto';
 
+import { AgentCollectionsSnapshotService } from './agent-collections-snapshot.service';
 import { AgentKnowledgeSnapshotService } from './agent-knowledge-snapshot.service';
 
 /**
  * Sends the "Agent knowledge snapshot" telemetry event: how many published
- * agents use knowledge files or vector stores. The agents module registers
- * this task only when telemetry is on.
+ * agents use knowledge files or vector stores. It also sends the rows of the
+ * collections snapshot events. The agents module registers this task only
+ * when telemetry is on.
  */
 @SystemTask()
 export class AgentKnowledgeSnapshotTask implements SystemTask {
@@ -32,10 +35,16 @@ export class AgentKnowledgeSnapshotTask implements SystemTask {
 
 	constructor(
 		private readonly snapshotService: AgentKnowledgeSnapshotService,
+		private readonly collectionsSnapshotService: AgentCollectionsSnapshotService,
 		private readonly telemetry: TelemetryProxy,
 	) {}
 
 	async run(signal: AbortSignal): Promise<void> {
+		await this.sendKnowledgeSnapshot(signal);
+		await this.sendCollectionsSnapshot(signal);
+	}
+
+	private async sendKnowledgeSnapshot(signal: AbortSignal): Promise<void> {
 		const snapshot = await this.snapshotService.collect(signal);
 
 		// Make sure an aborted run sends no partial counts, so it cannot overlap with the next run.
@@ -49,5 +58,38 @@ export class AgentKnowledgeSnapshotTask implements SystemTask {
 		}
 
 		this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_KNOWLEDGE_SNAPSHOT, snapshot);
+	}
+
+	/** Runs after the event above, so a failure here cannot stop it. */
+	private async sendCollectionsSnapshot(signal: AbortSignal): Promise<void> {
+		const { instance, collections, agents } = await this.collectionsSnapshotService.collect(signal);
+
+		if (signal.aborted) {
+			return;
+		}
+
+		// One id joins the rows of this run. Each event stays under the size limit of the backend.
+		const snapshot_id = randomUUID();
+
+		for (const collection of collections) {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.KNOWLEDGE_COLLECTION_SNAPSHOT, {
+				snapshot_id,
+				...collection,
+			});
+		}
+
+		if (instance) {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.KNOWLEDGE_COLLECTIONS_SNAPSHOT, {
+				snapshot_id,
+				...instance,
+			});
+		}
+
+		for (const agent of agents) {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.AGENT_KNOWLEDGE_STATE_SNAPSHOT, {
+				snapshot_id,
+				...agent,
+			});
+		}
 	}
 }
