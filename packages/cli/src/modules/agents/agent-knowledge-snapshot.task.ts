@@ -74,7 +74,7 @@ export class AgentKnowledgeSnapshotTask implements SystemTask {
 		const snapshot_id = randomUUID();
 
 		for (const collection of collections) {
-			this.telemetry.track(TELEMETRY_EVENT.AGENTS.KNOWLEDGE_COLLECTION_SNAPSHOT, {
+			this.telemetry.track(TELEMETRY_EVENT.AGENTS.KNOWLEDGE_COLLECTION_STATE_SNAPSHOT, {
 				snapshot_id,
 				...collection,
 			});

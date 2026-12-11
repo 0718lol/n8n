@@ -720,7 +720,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	KNOWLEDGE_COLLECTIONS_SNAPSHOT: {
 		name: 'Knowledge collections snapshot',
 		description:
-			'Daily totals of the shared knowledge collections of the instance. One row per instance, sent by one main instance only. Sent when collections are enabled or the instance has at least one collection, also when it has no published agents. Knowledge collection snapshot and Agent knowledge state snapshot carry the per-collection and per-agent rows of the same daily run. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
+			'Daily totals of the shared knowledge collections of the instance. One row per instance, sent by one main instance only. Sent when collections are enabled or the instance has at least one collection, also when it has no published agents. Knowledge collection state snapshot and Agent knowledge state snapshot carry the per-collection and per-agent rows of the same daily run. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each instance in a window.',
 		userIdOptional: true,
 		properties: z.object({
 			snapshot_id: z.string().describe('Identifies one daily run. All rows of the run share it'),
@@ -736,8 +736,8 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.describe('Sum of the original sizes of the files in all shared collections'),
 		}),
 	},
-	KNOWLEDGE_COLLECTION_SNAPSHOT: {
-		name: 'Knowledge collection snapshot',
+	KNOWLEDGE_COLLECTION_STATE_SNAPSHOT: {
+		name: 'Knowledge collection state snapshot',
 		description:
 			'Daily state of one shared knowledge collection. One row per shared collection, sent by one main instance only, in the same run as Knowledge collections snapshot. An instance without collections sends no row. Join the rows of one run on snapshot_id. Each row carries totals, not increments: do not sum snapshots over time; take the latest one for each collection in a window.',
 		userIdOptional: true,

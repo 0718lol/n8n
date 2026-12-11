@@ -149,7 +149,7 @@ describe('AgentKnowledgeSnapshotTask', () => {
 			expect(snapshotId).toEqual(expect.any(String));
 			expect(calls.slice(1)).toEqual([
 				[
-					AGENTS.KNOWLEDGE_COLLECTION_SNAPSHOT,
+					AGENTS.KNOWLEDGE_COLLECTION_STATE_SNAPSHOT,
 					{ snapshot_id: snapshotId, ...collectionsSnapshot.collections[0] },
 				],
 				[
